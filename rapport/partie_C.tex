@@ -70,7 +70,8 @@ les mêmes conditions :
   \item mêmes données (celles préparées par le membre A) ;
   \item 800 époques et mini-lots de 64 morceaux ;
   \item même graine aléatoire (42), donc mêmes poids de départ et même
-        ordre de tirage des mini-lots ;
+        ordre de tirage des mini-lots, sauf pour l'expérience 5 où la
+        graine change volontairement ;
   \item un seul paramètre change d'une expérience à l'autre ;
   \item le coût est mesuré à la fin de chaque époque sur tout le jeu
         d'apprentissage.
@@ -79,11 +80,13 @@ les mêmes conditions :
 Avant les expériences, nous avons vérifié que notre boucle reproduit celle
 du membre B : avec $\eta = 0{,}5$, sans momentum, nous retrouvons son coût
 final (0,0308) et ses précisions (84,75~\% en apprentissage et 72,22~\% en
-test).
+test). Un fichier de tests (\texttt{test\_optimisation.py}) compare aussi
+notre boucle à celle de B, avec et sans momentum.
 
 Les expériences réalisées sont les suivantes.
 
 \begin{center}
+\small
 \begin{tabular}{lll}
 \toprule
 Expérience & Paramètre qui varie & Valeurs \\
@@ -91,6 +94,8 @@ Expérience & Paramètre qui varie & Valeurs \\
 1. Taux d'apprentissage & $\eta$ & 0,001 ; 0,01 ; 0,1 ; 0,5 ; 1,0 \\
 2. Momentum & $\beta$ (avec $\eta = 0{,}1$) & 0 ; 0,5 ; 0,9 \\
 3. Taille du réseau & couche cachée ($\eta = 0{,}5$) & 8 ; 16 ; 32 ; 64 ; 128 \\
+4. Grands taux & $\eta$ & 2 ; 5 ; 10 ; 20 \\
+5. Plusieurs graines & graine (0 à 4) & trois réglages (voir plus loin) \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -157,10 +162,8 @@ Plus $\eta$ est grand, plus le coût baisse vite : le coût final passe de
 0,1118 pour $\eta = 0{,}001$ à 0,0199 pour $\eta = 1{,}0$. Avec
 $\eta = 0{,}001$, le réseau apprend très lentement : après 800 époques sa
 précision d'apprentissage est de 14~\%, alors qu'un choix au hasard donnerait
-environ 10~\% avec dix genres. Les courbes sont régulières. Nous n'avons
-observé ni oscillation ni divergence, même pour $\eta = 1{,}0$ : dans
-l'intervalle testé, nous n'avons donc pas atteint de taux d'apprentissage
-trop grand.
+environ 10~\% avec dix genres. Les courbes sont régulières et nous n'avons
+observé ni oscillation ni divergence.
 
 Un coût plus bas n'apporte pas autant en test. En passant de
 $\eta = 0{,}5$ à $\eta = 1{,}0$, le coût baisse de 0,0308 à 0,0199 et la
@@ -168,6 +171,49 @@ précision d'apprentissage monte de 84,75~\% à 91,87~\%, mais la précision de
 test passe seulement de 72,22~\% à 72,73~\%, soit un morceau de plus sur 198.
 L'écart entre apprentissage et test augmente (environ 12,5 points puis
 19,1 points), ce qui indique un début de surapprentissage.
+
+\subsubsection{Grands taux d'apprentissage}
+
+Pour chercher une limite de stabilité, nous avons prolongé l'expérience 1
+avec des taux plus grands ($\eta = 2$, 5, 10 et 20). Les résultats sont
+donnés par la figure~\ref{fig:exp4} et le tableau~\ref{tab:exp4}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.8\textwidth]{exp4_grands_taux.png}
+\caption{Coût en fonction de l'époque pour de grands taux d'apprentissage.}
+\label{fig:exp4}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{ccccc}
+\toprule
+$\eta$ & Coût final & Préc. train (\%) & Préc. test (\%) & Temps (s) \\
+\midrule
+2  & 0,0107 & 95,81 & 70,71 & 5,4 \\
+5  & 0,0039 & 97,59 & 70,20 & 5,9 \\
+10 & 0,0028 & 97,71 & 70,71 & 5,8 \\
+20 & 0,0023 & 97,84 & 72,22 & 5,5 \\
+\bottomrule
+\end{tabular}
+\caption{Résultats de l'expérience 4 après 800 époques.}
+\label{tab:exp4}
+\end{table}
+
+Le coût continue de baisser quand $\eta$ augmente : de 0,0107 pour
+$\eta = 2$ à 0,0023 pour $\eta = 20$. Nous n'avons observé aucune
+divergence, même pour $\eta = 20$. Les courbes de $\eta = 10$ et
+$\eta = 20$ présentent seulement de petites irrégularités au début de
+l'apprentissage. Comme les sorties sont des sigmoïdes, le coût reste compris
+entre 0 et 1 : une instabilité se verrait plutôt par des oscillations que par
+un coût infini. Dans l'intervalle testé, jusqu'à $\eta = 20$, nous n'avons donc
+pas trouvé de taux d'apprentissage trop grand.
+
+En revanche, la précision de test ne progresse pas : elle reste entre
+70,20~\% et 72,22~\%, alors que la précision d'apprentissage atteint 97,84~\%
+pour $\eta = 20$. L'écart entre apprentissage et test est alors d'environ
+25 points, ce qui confirme le surapprentissage.
 
 \subsubsection{Descente simple et momentum}
 
@@ -206,9 +252,7 @@ la descente simple avec $\eta = 1{,}0$ (coûts finaux 0,01997 et 0,01995,
 précisions d'apprentissage 92,25~\% et 91,87~\%). Dans nos essais, le
 momentum se comporte donc surtout comme un pas plus grand. Nous n'avons pas
 mis en évidence d'autre avantage, par exemple une meilleure stabilité,
-puisque la descente simple n'oscille pas non plus pour $\eta = 1{,}0$. La
-précision de test pour $\beta = 0{,}9$ (73,23~\%) ne diffère que d'un morceau de
-celle obtenue avec $\eta = 1{,}0$ (72,73~\%).
+puisque la descente simple n'oscille pas non plus pour $\eta = 1{,}0$.
 
 \subsubsection{Influence de la taille du réseau}
 
@@ -226,9 +270,11 @@ cachée.}
 
 \begin{table}[ht]
 \centering
+\small
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{cccccc}
 \toprule
-Neurones cachés & Paramètres & Coût final & Préc. train (\%)
+Neurones & Paramètres & Coût final & Préc. train (\%)
  & Préc. test (\%) & Temps (s) \\
 \midrule
 8   & 554  & 0,0438 & 74,08 & 63,13 & 2,0 \\
@@ -253,49 +299,127 @@ peut donc pas conclure qu'un réseau plus grand est meilleur en test.
 Une taille de 32 neurones nous semble un bon compromis entre coût et temps de
 calcul.
 
+\subsubsection{Plusieurs graines}
+
+Les expériences précédentes utilisent une seule graine. Pour mesurer la
+part du hasard, nous avons répété trois réglages avec cinq graines (0 à 4),
+la graine changeant à la fois les poids de départ et l'ordre des mini-lots.
+Le tableau~\ref{tab:exp5} donne les moyennes et les écarts-types.
+
+\begin{table}[ht]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+Réglage & Coût moyen & Écart-type & Test moyen (\%) & Écart-type (points) \\
+\midrule
+Simple, $\eta = 0{,}1$ & 0,0594 & 0,0006 & 57,98 & 1,15 \\
+Simple, $\eta = 1{,}0$ & 0,0199 & 0,0006 & 72,22 & 1,07 \\
+Momentum 0,9, $\eta = 0{,}1$ & 0,0199 & 0,0006 & 72,53 & 1,05 \\
+\bottomrule
+\end{tabular}
+\caption{Expérience 5 : moyenne et écart-type sur 5 graines, après 800
+époques (précision d'apprentissage moyenne de 59,52~\% pour la première ligne
+et de 91,33~\% pour les deux autres).}
+\label{tab:exp5}
+\end{table}
+
+Le hasard de la graine change la précision de test d'environ 1 point
+(écart-type), soit deux morceaux. La différence entre $\eta = 0{,}1$ et
+$\eta = 1{,}0$ (environ 14 points) est bien plus grande que cet écart : elle
+ne vient pas du hasard. En revanche, la différence entre la descente simple
+avec $\eta = 1{,}0$ et le momentum avec $\beta = 0{,}9$ est très petite
+(coût moyen 0,01990 contre 0,01992, test moyen 72,22~\% contre 72,53~\%), bien
+plus petite que les écarts-types. Cela confirme, sur cinq graines, que dans
+nos essais le momentum avec $\eta = 0{,}1$ et $\beta = 0{,}9$ revient à
+prendre un pas de 1,0. Cela montre aussi que les écarts de quelques morceaux
+observés dans les autres expériences avec une seule graine sont de l'ordre du
+bruit.
+
 \subsubsection{Convergence}
 
-Après 800 époques, aucune des courbes n'est stabilisée : elles baissent
-encore, y compris celle de $\eta = 1{,}0$. La baisse est très lente pour
-$\eta = 0{,}01$, mais elle continue. On ne peut donc pas dire que le réseau
-a convergé, seulement que le coût diminue régulièrement. Les courbes ne
-commencent pas toutes à la même hauteur parce que le coût est mesuré à la
-fin de la première époque, après 13 mises à jour : un grand $\eta$ a déjà fait
-baisser le coût à ce moment-là.
+Après 800 époques, la plupart des courbes ne sont pas stabilisées : elles
+baissent encore, y compris celles de $\eta = 1{,}0$ et $\eta = 2$. La baisse
+est très lente pour $\eta = 0{,}01$, mais elle continue. Seules les courbes de
+$\eta = 10$ et $\eta = 20$ deviennent presque plates après environ
+300 époques (coûts finaux 0,0028 et 0,0023). On ne peut donc pas dire que le
+réseau a convergé dans les autres cas, seulement que le coût diminue
+régulièrement. Les courbes ne commencent pas toutes à la même hauteur parce
+que le coût est mesuré à la fin de la première époque, après 13 mises à
+jour : un grand $\eta$ a déjà fait baisser le coût à ce moment-là.
 
 \subsection{Tableau de comparaison des méthodes}
 
 \begin{table}[ht]
 \centering
 \small
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{lccccccc}
 \toprule
 Méthode & $\eta$ & $\beta$ & Pas eff. & Coût final & Train (\%) & Test (\%)
  & Temps (s) \\
 \midrule
-Descente simple & 0,1 & 0   & 0,1 & 0,0599 & 58,58 & 57,58 & 3,7 \\
-Descente simple & 0,5 & 0   & 0,5 & 0,0308 & 84,75 & 72,22 & 4,0 \\
-Descente simple & 1,0 & 0   & 1,0 & 0,0199 & 91,87 & 72,73 & 3,8 \\
+Simple          & 0,1 & 0   & 0,1 & 0,0599 & 58,58 & 57,58 & 3,7 \\
+Simple          & 0,5 & 0   & 0,5 & 0,0308 & 84,75 & 72,22 & 4,0 \\
+Simple          & 1,0 & 0   & 1,0 & 0,0199 & 91,87 & 72,73 & 3,8 \\
+Simple          & 20  & 0   & 20  & 0,0023 & 97,84 & 72,22 & 5,5 \\
 Momentum        & 0,1 & 0,5 & 0,2 & 0,0481 & 72,68 & 62,63 & 4,0 \\
 Momentum        & 0,1 & 0,9 & 1,0 & 0,0200 & 92,25 & 73,23 & 4,3 \\
 \bottomrule
 \end{tabular}
-\caption{Comparaison des méthodes après 800 époques (réseau 57-32-10).}
+\caption{Comparaison des méthodes après 800 époques, graine 42 (réseau
+57-32-10).}
 \label{tab:comparaison}
 \end{table}
 
+\subsection{Lien avec l'évaluation du membre A}
+
+L'évaluation du membre A pour le réseau $\eta = 0{,}5$ à 32 neurones donne
+143 morceaux bien classés sur 198, soit 72,22~\%, ce qui est la même valeur
+que dans nos expériences 1 et 3. Son détail par genre (nombre de morceaux bien
+classés sur le nombre de morceaux de test) est le suivant.
+
+\begin{center}
+\small
+\begin{tabular}{lcclcc}
+\toprule
+Genre & Bien classés & Total & Genre & Bien classés & Total \\
+\midrule
+blues     & 11 & 20 & jazz   & 17 & 20 \\
+classique & 19 & 20 & métal  & 15 & 18 \\
+country   & 14 & 20 & pop    & 17 & 20 \\
+disco     & 15 & 20 & reggae & 17 & 20 \\
+hiphop    & 11 & 20 & rock   &  7 & 20 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Le genre le mieux reconnu est le classique (19 sur 20) et le moins bien
+reconnu est le rock (7 sur 20, dont 5 morceaux classés comme disco). Les
+confusions les plus fréquentes citées par A sont rock vers disco (5), hiphop
+vers disco (3), puis blues vers jazz, blues vers métal et country vers blues
+(2 chacune). Ces valeurs sont à vérifier avec le membre A.
+
+Ce détail est cohérent avec ce que nous avons vu dans l'optimisation : même
+avec un coût d'apprentissage très faible (expérience 4), la précision de test
+reste autour de 70 à 72~\%. Cela suggère que la limite vient moins de la
+méthode d'optimisation que du modèle, des caractéristiques utilisées ou de la
+quantité de données, ce que nos expériences ne permettent pas de trancher.
+
 \subsection{Limites et conclusion}
 
-Nos conclusions ont plusieurs limites. Chaque essai n'est fait qu'avec une
-seule graine, donc une différence faible entre deux méthodes peut venir
-du hasard. Le jeu de test est petit (198 morceaux), ce qui rend les écarts
-de test de quelques morceaux peu significatifs. Les 800 époques ne suffisent
-pas pour voir une stabilisation du coût. Nous n'avons pas cherché la valeur
-de $\eta$ à partir de laquelle l'apprentissage devient instable. Les
-mini-lots ajoutent du bruit au gradient. Enfin, le réseau utilise des
-sigmoïdes avec une erreur quadratique, ce qui n'est pas le choix le plus
-classique pour de la classification (softmax et entropie croisée sont une
+Nos conclusions ont plusieurs limites. Les expériences 1 à 4 n'utilisent
+qu'une seule graine ; seule l'expérience 5 compare plusieurs graines (cinq),
+et seulement pour trois réglages, avec un écart-type calculé sur cinq
+valeurs, donc indicatif. Le jeu de test est petit (198 morceaux), ce qui rend
+les écarts de quelques morceaux peu significatifs. Les 800 époques ne
+suffisent pas pour voir une stabilisation du coût pour la plupart des
+réglages. Nous n'avons pas trouvé de limite de stabilité de $\eta$ jusqu'à
+20 ; nous ne savons pas à partir de quelle valeur l'apprentissage deviendrait
+instable. Les mini-lots ajoutent du bruit au gradient. Enfin, le réseau
+utilise des sigmoïdes avec une erreur quadratique, ce qui n'est pas le choix le
+plus classique pour de la classification (softmax et entropie croisée sont une
 extension possible).
 
 Nous n'avons pas testé les méthodes d'ordre deux. La méthode de Newton
@@ -309,11 +433,13 @@ raison de rester sur des méthodes d'ordre un.
 En résumé, dans nos expériences, le coût baisse d'autant plus vite que le pas
 effectif est grand, que ce soit en augmentant $\eta$ ou en ajoutant du
 momentum. Le momentum avec $\eta = 0{,}1$ et $\beta = 0{,}9$ donne presque le
-même résultat que la descente simple avec $\eta = 1{,}0$. Un coût plus bas ne
-donne pas une meilleure précision de test : au-delà de $\eta = 0{,}5$ et de
-32 neurones cachés, la précision de test ne change pas de façon nette, alors
-que l'écart avec la précision d'apprentissage grandit. Le réglage le plus
-intéressant parmi ceux testés est donc un réseau de 32 neurones avec un pas
-effectif de l'ordre de 0,5 à 1.
+même résultat que la descente simple avec $\eta = 1{,}0$, ce que confirment
+cinq graines différentes. Aucune divergence n'a été observée jusqu'à
+$\eta = 20$. Un coût plus bas ne donne pas une meilleure précision de test :
+au-delà de $\eta = 0{,}5$ et de 32 neurones cachés, la précision de test ne
+change pas de façon nette (autour de 70 à 73~\%), alors que la précision
+d'apprentissage monte jusqu'à près de 98~\%. Le réglage le plus intéressant
+parmi ceux testés est donc un réseau de 32 neurones avec un pas effectif de
+l'ordre de 0,5 à 1 : aller plus loin n'améliore que le coût d'apprentissage.
 
 \end{document}
