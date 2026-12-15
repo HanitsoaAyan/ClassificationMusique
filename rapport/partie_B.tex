@@ -1,0 +1,661 @@
+% =========================================================================
+% Partie B du rapport : réseau de neurones et rétropropagation.
+%
+% Cette partie se place après la préparation des données (membre A) et
+% avant l'étude de l'optimisation (membre C).
+%
+% Pour l'intégrer au rapport commun, ne conserver que le contenu situé
+% entre \begin{document} et \end{document}, ou remplacer le préambule par
+% celui du rapport et faire \input{partie_B}.
+%
+% Les figures sont lues dans resultats/ :
+%   - schema_reseau.pdf
+%   - courbe_apprentissage.pdf
+% =========================================================================
+
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{frenchb.ldf}{\usepackage[french]{babel}}{}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage[margin=2.5cm]{geometry}
+
+\graphicspath{{../resultats/}}
+
+\begin{document}
+
+\section{Réseau de neurones et rétropropagation}
+\label{sec:reseau}
+
+\subsection{Place de cette partie et données utilisées}
+\label{subsec:donnees_reseau}
+
+Cette partie décrit le modèle de réseau de neurones utilisé pour classer les
+morceaux de musique en dix genres. Elle correspond au bloc « réseau et
+rétropropagation » : construction du réseau, calcul de l'erreur, calcul des
+gradients par rétropropagation, vérification numérique de ces gradients,
+apprentissage et production des prédictions. Le réseau est écrit
+\emph{from scratch} avec NumPy uniquement : aucune bibliothèque de
+machine learning (pas de \texttt{scikit-learn}, pas de PyTorch) n'est
+utilisée. Le calcul matriciel est fait à la main, ce qui permet de contrôler
+chaque étape et de vérifier les formules. Le code correspondant se trouve
+dans \texttt{src/network.py} (réseau et rétropropagation),
+\texttt{src/train.py} (entraînement et prédictions) et
+\texttt{src/verification\_gradient.py} (vérification du gradient).
+
+Nous reprenons les données préparées par le membre A, sans les modifier :
+$X_{\text{train}}$ de forme $(787, 57)$, $X_{\text{test}}$ de forme
+$(198, 57)$, et les étiquettes $y_{\text{train}}$, $y_{\text{test}}$ dans
+$\{0,\dots,9\}$. Les dix genres sont encodés ainsi :
+\begin{center}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccccccc}
+\toprule
+Genre & blues & classique & country & disco & hiphop & jazz & métal & pop & reggae & rock \\
+\midrule
+Code  & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Les $57$ caractéristiques sont les suivantes : $16$ mesures du son
+(moyenne et variance de $8$ grandeurs), le tempo ($1$ valeur) et
+$40$ coefficients MFCC ($20$ moyennes et $20$ variances), soit
+$16+1+40=57$. Les données ont été normalisées par le membre A avec la
+moyenne et l'écart-type du jeu d'apprentissage uniquement, afin d'éviter
+toute fuite d'information depuis le jeu de test.
+
+Pour le réseau, chaque étiquette $y\in\{0,\dots,9\}$ est transformée en un
+vecteur \emph{one-hot} de taille $10$. Par exemple, l'étiquette $3$ (disco)
+devient
+\[
+y = (0,0,0,1,0,0,0,0,0,0)^{T}.
+\]
+La $k$-ième sortie du réseau répond donc à la question : « ce morceau
+appartient-il au genre $k$ ? ».
+
+\subsection{Le neurone formel et la fonction d'activation}
+\label{subsec:neurone}
+
+Un neurone calcule une somme pondérée de ses entrées, puis ajoute un biais :
+\begin{equation}
+z = w\cdot x + b = \sum_{i=1}^{57} w_i x_i + b,
+\label{eq:neurone}
+\end{equation}
+où $x\in\mathbb{R}^{57}$ est le vecteur des caractéristiques, $w$ le vecteur
+des poids, $b$ le biais et $z$ la pré-activation. La sortie du neurone est
+obtenue en appliquant la fonction sigmoïde :
+\begin{equation}
+a = \sigma(z) = \frac{1}{1+e^{-z}}.
+\label{eq:sigmoide}
+\end{equation}
+La sigmoïde prend ses valeurs dans $]0,1[$ : une valeur proche de $1$
+signifie « oui, très probablement », une valeur proche de $0$ signifie
+« non, très improbable », et $0{,}5$ correspond à une réponse incertaine.
+Quelques valeurs sont données dans le tableau~\ref{tab:sigmoide}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{cc}
+\toprule
+$z$ & $\sigma(z)$ \\
+\midrule
+$-5$    & $0{,}006693$ \\
+$0$     & $0{,}500000$ \\
+$0{,}72$ & $0{,}672607$ \\
+$5$     & $0{,}993307$ \\
+\bottomrule
+\end{tabular}
+\caption{Valeurs de la sigmoïde pour quelques entrées.}
+\label{tab:sigmoide}
+\end{table}
+
+La dérivée de la sigmoïde est la formule centrale de la rétropropagation :
+\begin{equation}
+\sigma'(z) = \sigma(z)\bigl(1-\sigma(z)\bigr) = a(1-a).
+\label{eq:derivee_sigmoide}
+\end{equation}
+En effet, en posant $\sigma(z)=(1+e^{-z})^{-1}$,
+\[
+\sigma'(z)
+= -(1+e^{-z})^{-2}\cdot(-e^{-z})
+= \frac{e^{-z}}{(1+e^{-z})^{2}}
+= \sigma(z)\bigl(1-\sigma(z)\bigr).
+\]
+L'implémentation utilise une forme numériquement stable. La formule naïve
+$1/(1+e^{-z})$ déborde lorsque $z$ est grand négatif, car $e^{-z}$ devient
+infini. Pour $z<0$, on utilise la forme équivalente
+$\sigma(z)=e^{z}/(1+e^{z})$, qui ne calcule jamais une exponentielle de grand
+argument positif. Le résultat mathématique est identique, mais les calculs
+restent bornés.
+
+\subsection{Fonction de coût}
+\label{subsec:cout}
+
+Pour un neurone et un exemple, l'erreur quadratique est
+\begin{equation}
+E = (a-y)^{2},
+\label{eq:erreur}
+\end{equation}
+où $y\in\{0,1\}$ est la réponse attendue. Cette erreur est toujours positive
+et punit davantage les grosses erreurs : $0{,}9^{2}=0{,}81$ contre
+$0{,}1^{2}=0{,}01$. Sa dérivée par rapport à la sortie est
+\begin{equation}
+\frac{\partial E}{\partial a} = 2(a-y).
+\label{eq:dEda}
+\end{equation}
+
+Le réseau possède $K=10$ sorties et apprend sur des lots de $N$ morceaux.
+On moyenne donc l'erreur sur les $N$ exemples et les $K$ sorties :
+\begin{equation}
+E(\theta)
+= \frac{1}{NK}\sum_{n=1}^{N}\sum_{k=1}^{K}
+\bigl(a_{n,k}-y_{n,k}\bigr)^{2},
+\label{eq:cout}
+\end{equation}
+où $\theta$ regroupe tous les paramètres du réseau. Le facteur
+$\frac{1}{NK}$ ne change pas la direction du gradient, seulement son
+échelle ; il rend le pas d'apprentissage indépendant de la taille du lot et
+du nombre de classes.
+
+\subsection{Architecture et propagation avant}
+\label{subsec:architecture}
+
+L'architecture retenue est
+\[
+57 \longrightarrow 32 \longrightarrow 10 :
+\]
+$57$ entrées, une couche cachée de $32$ neurones sigmoïdes et $10$ sorties
+sigmoïdes, une par genre. La figure~\ref{fig:schema} en donne une
+représentation schématique.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.82\textwidth]{schema_reseau.pdf}
+\caption{Architecture du réseau $57\to32\to10$. Chaque sortie correspond à
+un genre ; le genre prédit est celui dont le score est maximal.}
+\label{fig:schema}
+\end{figure}
+
+Pour un lot $X$ de forme $(N,57)$, la propagation avant s'écrit
+\begin{align}
+Z_1 &= XW_1 + b_1, \label{eq:z1}\\
+A_1 &= \sigma(Z_1), \label{eq:a1}\\
+Z_2 &= A_1W_2 + b_2, \label{eq:z2}\\
+A_2 &= \sigma(Z_2). \label{eq:a2}
+\end{align}
+La fonction $\sigma$ est appliquée composante par composante. Les dimensions
+sont récapitulées dans le tableau~\ref{tab:dimensions}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lcl}
+\toprule
+Objet & Forme & Rôle \\
+\midrule
+$X$          & $(N,57)$  & entrées (un morceau par ligne) \\
+$W_1$        & $(57,32)$ & poids entrée $\to$ couche cachée \\
+$b_1$        & $(32,)$   & biais de la couche cachée \\
+$Z_1,\,A_1$  & $(N,32)$  & pré-activations et activations cachées \\
+$W_2$        & $(32,10)$ & poids couche cachée $\to$ sortie \\
+$b_2$        & $(10,)$   & biais de sortie \\
+$Z_2,\,A_2$  & $(N,10)$  & scores des dix genres \\
+\bottomrule
+\end{tabular}
+\caption{Dimensions des matrices et vecteurs du réseau.}
+\label{tab:dimensions}
+\end{table}
+
+Le nombre total de paramètres est
+\[
+57\times 32 + 32 + 32\times 10 + 10
+= 1824 + 32 + 320 + 10
+= 2186.
+\]
+Le genre prédit est l'indice du plus grand score :
+\begin{equation}
+\widehat{y} = \arg\max_{k\in\{0,\dots,9\}} a_{2,k}.
+\label{eq:argmax}
+\end{equation}
+Comme les dix sorties sont des sigmoïdes indépendantes, les scores ne
+somment pas nécessairement à $1$. Ce sont des scores de confiance, pas des
+probabilités calibrées ; seul leur ordre relatif importe pour la prédiction.
+
+Les poids sont initialisés avec une loi normale de Xavier/Glorot,
+\[
+W \sim \mathcal{N}\!\left(0,\sqrt{\frac{2}{n_{\text{entrée}}+n_{\text{sortie}}}}\right),
+\qquad b=0.
+\]
+Ce choix évite deux écueils : des poids trop grands saturent les sigmoïdes
+et rendent le gradient presque nul ; des poids tous nuls empêchent les
+neurones de se différencier. La graine aléatoire est fixée à $42$, ce qui
+rend l'initialisation et le mélange des mini-lots reproductibles.
+
+\subsection{Rétropropagation du gradient}
+\label{subsec:retropropagation}
+
+\subsubsection{Principe de la règle de la chaîne}
+
+La rétropropagation applique la règle de la chaîne au graphe de calcul
+$w\to z\to a\to E$. Pour un poids $w_i$ d'un neurone,
+\begin{equation}
+\frac{\partial E}{\partial w_i}
+= \frac{\partial E}{\partial a}
+\cdot \frac{\partial a}{\partial z}
+\cdot \frac{\partial z}{\partial w_i}
+= 2(a-y)\,a(1-a)\,x_i.
+\label{eq:grad_neurone}
+\end{equation}
+Pour le biais, $\partial z/\partial b=1$, donc
+\begin{equation}
+\frac{\partial E}{\partial b} = 2(a-y)\,a(1-a).
+\label{eq:grad_biais}
+\end{equation}
+Le signe du gradient indique dans quelle direction modifier le paramètre
+pour faire diminuer $E$ : si la dérivée est négative, augmenter le paramètre
+fait baisser l'erreur.
+
+\subsubsection{Gradients de la couche de sortie}
+
+Pour le réseau complet, on note $\delta$ le gradient de l'erreur par rapport
+aux pré-activations. En partant de l'équation~\eqref{eq:cout} et en
+appliquant la règle de la chaîne, on obtient pour la couche de sortie
+\begin{equation}
+\delta_2
+= \frac{\partial E}{\partial Z_2}
+= \frac{2}{NK}\,(A_2-Y)\odot A_2\odot(1-A_2),
+\label{eq:delta2}
+\end{equation}
+où $\odot$ désigne le produit composante par composante. Les gradients des
+poids et des biais de sortie sont
+\begin{align}
+\frac{\partial E}{\partial W_2} &= A_1^{T}\delta_2,
+\label{eq:dW2}\\
+\frac{\partial E}{\partial b_2} &= \mathbf{1}_N^{T}\delta_2,
+\label{eq:db2}
+\end{align}
+où $\mathbf{1}_N$ est un vecteur de $N$ uns : la multiplication par
+$\mathbf{1}_N^{T}$ revient à sommer les gradients sur les exemples du lot.
+
+\subsubsection{Gradients de la couche cachée}
+
+On propage ensuite l'erreur vers la couche cachée. Le gradient par rapport
+aux activations cachées est $\delta_2W_2^{T}$ ; en le multipliant par la
+dérivée de la sigmoïde de la couche cachée, on obtient
+\begin{equation}
+\delta_1
+= \frac{\partial E}{\partial Z_1}
+= \bigl(\delta_2W_2^{T}\bigr)\odot A_1\odot(1-A_1).
+\label{eq:delta1}
+\end{equation}
+Puis
+\begin{align}
+\frac{\partial E}{\partial W_1} &= X^{T}\delta_1,
+\label{eq:dW1}\\
+\frac{\partial E}{\partial b_1} &= \mathbf{1}_N^{T}\delta_1.
+\label{eq:db1}
+\end{align}
+
+Le code correspondant, volontairement très proche des équations, est le
+suivant :
+\begin{verbatim}
+delta2 = (2.0 / (N * K)) * (a2 - Y) * a2 * (1.0 - a2)
+
+dW2 = a1.T @ delta2
+db2 = np.sum(delta2, axis=0)
+
+delta1 = (delta2 @ W2.T) * a1 * (1.0 - a1)
+
+dW1 = X.T @ delta1
+db1 = np.sum(delta1, axis=0)
+\end{verbatim}
+
+\subsubsection{Vérification des dimensions}
+
+Les transposées ne sont pas décoratives : elles garantissent la cohérence
+des formes. Pour la couche de sortie, $A_1^{T}$ est de forme $(32,N)$ et
+$\delta_2$ de forme $(N,10)$, donc $A_1^{T}\delta_2$ est de forme $(32,10)$,
+c'est-à-dire exactement la forme de $W_2$. De même, $X^{T}$ est de forme
+$(57,N)$ et $\delta_1$ de forme $(N,32)$, donc $X^{T}\delta_1$ est de forme
+$(57,32)$, la forme de $W_1$. Cette vérification des dimensions est un
+garde-fou simple et efficace contre les erreurs d'implémentation.
+
+\subsection{Vérification numérique du gradient}
+\label{subsec:verification}
+
+La rétropropagation peut contenir une erreur de signe, de transposée ou de
+facteur. Pour la contrôler, on compare le gradient analytique
+$g_{\text{ana}}$ fourni par les équations précédentes à une approximation
+numérique $g_{\text{num}}$ obtenue par différence finie centrée :
+\begin{equation}
+g_{\text{num},i}
+= \frac{E(\theta+h e_i)-E(\theta-h e_i)}{2h},
+\label{eq:diff_finie}
+\end{equation}
+où $e_i$ est le $i$-ième vecteur de la base et $h=10^{-5}$. La différence
+centrée est plus précise que la différence avant
+$(E(\theta+h e_i)-E(\theta))/h$ : son erreur est en $O(h^{2})$ au lieu de
+$O(h)$.
+
+L'écart relatif utilisé est
+\begin{equation}
+r_i
+= \frac{|g_{\text{num},i}-g_{\text{ana},i}|}
+{\max\bigl(10^{-12},\,|g_{\text{num},i}|+|g_{\text{ana},i}|\bigr)}.
+\label{eq:ecart_relatif}
+\end{equation}
+Le dénominateur évite une division par zéro lorsque les deux gradients sont
+très petits.
+
+La vérification est faite d'abord sur l'exemple simple des notes de cours,
+puis sur le réseau complet $57\to32\to10$ avec $8$ exemples et les $2186$
+paramètres. Les résultats sont donnés dans le tableau~\ref{tab:gradient}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lc}
+\toprule
+Grandeur & Valeur \\
+\midrule
+Exemple simple : $z$ & $0{,}720000$ \\
+Exemple simple : $a$ & $0{,}672607$ \\
+Exemple simple : $E$ & $0{,}107186$ \\
+$\partial E/\partial w_1$ analytique & $-0{,}115351$ \\
+$\partial E/\partial w_1$ numérique  & $-0{,}115351$ \\
+Écart absolu sur l'exemple simple & $2{,}719\times10^{-11}$ \\
+\midrule
+Paramètres vérifiés (réseau complet) & $2186$ \\
+Écart absolu maximal & $5{,}187\times10^{-12}$ \\
+Écart relatif maximal & $6{,}112\times10^{-7}$ \\
+Écart relatif moyen & $3{,}430\times10^{-9}$ \\
+\bottomrule
+\end{tabular}
+\caption{Vérification du gradient par différences finies centrées
+($h=10^{-5}$). Le fichier \texttt{resultats/verification\_gradient.txt}
+contient la sortie complète.}
+\label{tab:gradient}
+\end{table}
+
+Les écarts sont de l'ordre de $10^{-12}$ en absolu et de $10^{-7}$ au pire
+en relatif, pour des calculs en \texttt{float64}. Cela confirme que la
+rétropropagation implémentée est cohérente avec la fonction de coût : les
+gradients utilisés pour l'apprentissage sont corrects.
+
+\subsection{Apprentissage}
+\label{subsec:apprentissage}
+
+\subsubsection{Descente de gradient et mini-lots}
+
+Les paramètres sont mis à jour par descente de gradient :
+\begin{equation}
+\theta \leftarrow \theta - \eta\,\nabla_{\theta}E(\theta),
+\label{eq:descente}
+\end{equation}
+où $\eta>0$ est le pas d'apprentissage. Le signe « moins » est essentiel :
+on se déplace dans la direction opposée au gradient, c'est-à-dire dans la
+direction où le coût diminue localement. Comme le gradient est estimé sur
+un mini-lot et non sur tout le jeu, il s'agit d'une descente de gradient
+stochastique (SGD) par mini-lots.
+
+L'apprentissage se fait sur des mini-lots de $64$ morceaux. À chaque
+époque, les $787$ indices sont mélangés, puis découpés en lots de $64$ :
+cela donne $13$ mises à jour par époque (les $12$ premiers lots contiennent
+$64$ morceaux, le dernier en contient $19$). Le gradient d'un mini-lot est
+une estimation bruitée du gradient calculé sur tout le jeu d'apprentissage.
+Ce bruit est utile : il accélère les premières époques et aide à ne pas
+rester bloqué dans un minimum local.
+
+L'algorithme utilisé est résumé ci-dessous.
+\begin{verbatim}
+pour chaque époque :
+    mélanger les 787 indices
+    pour chaque mini-lot de 64 morceaux :
+        propagation avant : z1, a1, z2, a2
+        rétropropagation  : gradients de E par rapport à W1,b1,W2,b2
+        mise à jour       : w <- w - eta * dE/dw
+    mesurer le coût et la précision sur tout le train
+\end{verbatim}
+
+Une option de momentum est également implémentée :
+\[
+v \leftarrow \mu v - \eta\,\nabla_{\theta}E,
+\qquad
+\theta \leftarrow \theta + v.
+\]
+Avec $\mu=0$, on retrouve exactement la descente de gradient simple. Cette
+option est laissée à disposition du membre C, qui étudie son effet dans la
+partie optimisation ; le modèle principal présenté ici utilise $\mu=0$.
+
+\subsubsection{Hyperparamètres et reproductibilité}
+
+Les hyperparamètres du modèle retenu sont donnés dans le
+tableau~\ref{tab:hyperparametres}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lc}
+\toprule
+Paramètre & Valeur \\
+\midrule
+Architecture & $57\to32\to10$ \\
+Activation & sigmoïde \\
+Fonction de coût & erreur quadratique moyenne \\
+Pas d'apprentissage $\eta$ & $0{,}5$ \\
+Taille des mini-lots & $64$ \\
+Nombre d'époques & $800$ \\
+Momentum $\mu$ & $0$ \\
+Initialisation & Xavier/Glorot, biais nuls \\
+Graine aléatoire & $42$ \\
+\bottomrule
+\end{tabular}
+\caption{Hyperparamètres du réseau principal.}
+\label{tab:hyperparametres}
+\end{table}
+
+Le script est déterministe : avec la même graine et les mêmes options, on
+retrouve les mêmes poids initiaux, le même ordre de mini-lots et donc les
+mêmes prédictions, aux erreurs d'arrondi flottantes près. Le modèle entraîné
+est sauvegardé dans \texttt{modele.npz}, l'historique (coût et précision à
+chaque époque) dans \texttt{historique.csv}, et les $198$ prédictions
+demandées par le membre A dans \texttt{y\_pred.npy} (et
+\texttt{y\_pred.csv}). Les dix scores sigmoïdes de chaque morceau de test
+sont également conservés dans \texttt{probas\_test.npy}. Tous ces fichiers
+se trouvent dans les dossiers \texttt{resultats/} et \texttt{data/}.
+
+\subsection{Résultats}
+\label{subsec:resultats_reseau}
+
+\subsubsection{Apprentissage}
+
+Le coût initial, mesuré à la fin de la première époque, vaut $0{,}1274$.
+Après $800$ époques, il vaut $0{,}0308$. La précision d'apprentissage passe
+de $13{,}09\,\%$ à $84{,}75\,\%$. Le tableau~\ref{tab:historique} donne
+quelques points intermédiaires et la figure~\ref{fig:apprentissage} montre
+l'évolution complète.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{ccc}
+\toprule
+Époque & Coût & Précision d'apprentissage (\%) \\
+\midrule
+$1$   & $0{,}1274$ & $13{,}09$ \\
+$100$ & $0{,}0664$ & $50{,}57$ \\
+$200$ & $0{,}0565$ & $63{,}91$ \\
+$300$ & $0{,}0493$ & $71{,}16$ \\
+$400$ & $0{,}0436$ & $75{,}73$ \\
+$500$ & $0{,}0392$ & $78{,}78$ \\
+$600$ & $0{,}0358$ & $82{,}34$ \\
+$700$ & $0{,}0331$ & $83{,}23$ \\
+$800$ & $0{,}0308$ & $84{,}75$ \\
+\bottomrule
+\end{tabular}
+\caption{Coût et précision d'apprentissage à quelques époques
+(réseau $57\to32\to10$, $\eta=0{,}5$, graine $42$).}
+\label{tab:historique}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{courbe_apprentissage.pdf}
+\caption{Évolution du coût et de la précision d'apprentissage au cours des
+$800$ époques. Le coût diminue régulièrement et la précision augmente, ce
+qui montre que le réseau apprend.}
+\label{fig:apprentissage}
+\end{figure}
+
+Le coût baisse de façon régulière et la précision d'apprentissage progresse
+continuellement. À $800$ époques, la courbe n'est pas encore parfaitement
+plate : le coût pourrait encore diminuer avec davantage d'époques. Ce point
+est discuté dans la partie optimisation du membre C.
+
+\subsubsection{Évaluation sur le jeu de test}
+
+Le modèle entraîné produit les $198$ prédictions du jeu de test. L'évaluation
+officielle (précision, matrice de confusion et analyse détaillée) est
+réalisée par le membre A ; nous reprenons ici les chiffres globaux pour
+discuter le comportement du réseau. Les résultats sont résumés dans le
+tableau~\ref{tab:resultats}.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lc}
+\toprule
+Mesure & Valeur \\
+\midrule
+Coût initial (fin de l'époque $1$) & $0{,}1274$ \\
+Coût final (époque $800$) & $0{,}0308$ \\
+Précision d'apprentissage & $84{,}75\,\%$ \\
+Précision de test & $72{,}22\,\%$ \\
+Morceaux bien classés en test & $143/198$ \\
+Nombre de paramètres & $2186$ \\
+\bottomrule
+\end{tabular}
+\caption{Résultats du réseau principal après $800$ époques.}
+\label{tab:resultats}
+\end{table}
+
+Le réseau atteint $72{,}22\,\%$ de précision en test, soit $143$ morceaux
+bien classés sur $198$. C'est nettement mieux qu'un choix au hasard, qui
+donnerait environ $10\,\%$ avec dix genres. L'écart entre la précision
+d'apprentissage ($84{,}75\,\%$) et la précision de test ($72{,}22\,\%$) est
+d'environ $12{,}5$ points, ce qui indique un début de surapprentissage.
+
+\subsubsection{Analyse des erreurs}
+
+Le détail par genre, issu de l'évaluation du membre A, est donné dans le
+tableau~\ref{tab:genres}. Certains genres sont très bien reconnus, d'autres
+le sont beaucoup moins.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Genre & Bien classés & Total & Précision (\%) \\
+\midrule
+blues     & $11$ & $20$ & $55{,}0$ \\
+classique & $19$ & $20$ & $95{,}0$ \\
+country   & $14$ & $20$ & $70{,}0$ \\
+disco     & $15$ & $20$ & $75{,}0$ \\
+hiphop    & $11$ & $20$ & $55{,}0$ \\
+jazz      & $17$ & $20$ & $85{,}0$ \\
+métal     & $15$ & $18$ & $83{,}3$ \\
+pop       & $17$ & $20$ & $85{,}0$ \\
+reggae    & $17$ & $20$ & $85{,}0$ \\
+rock      & $7$  & $20$ & $35{,}0$ \\
+\bottomrule
+\end{tabular}
+\caption{Précision par genre sur le jeu de test, d'après l'évaluation
+officielle du membre A.}
+\label{tab:genres}
+\end{table}
+
+Les genres les mieux reconnus sont le classique ($19/20$), puis le jazz, la
+pop et le reggae ($17/20$ chacun). Le rock est le plus difficile : seulement
+$7$ morceaux sur $20$ sont bien classés, et $5$ morceaux de rock sont
+prédits comme du disco. Les autres confusions fréquentes sont hiphop vers
+disco ($3$ fois), blues vers jazz ($2$ fois), blues vers métal ($2$ fois)
+et country vers blues ($2$ fois).
+
+Plusieurs explications peuvent être avancées. D'abord, les caractéristiques
+utilisées sont des moyennes et des variances calculées sur des fenêtres de
+$30$ secondes : la structure temporelle du morceau (succession des motifs,
+rythme local, transitions) est perdue. Ensuite, certains genres partagent
+des propriétés spectrales et rythmiques proches, ce qui rend leurs
+vecteurs de caractéristiques similaires. Enfin, le modèle est volontairement
+simple : une seule couche cachée de $32$ neurones, des sigmoïdes et une
+erreur quadratique, sur un jeu d'apprentissage de $787$ morceaux seulement.
+Le surapprentissage observé (environ $12{,}5$ points d'écart entre train et
+test) limite également la généralisation.
+
+\subsection{Choix de conception et limites}
+\label{subsec:choix_limites}
+
+\paragraph{Pourquoi la sigmoïde et l'erreur quadratique ?}
+La sigmoïde sort entre $0$ et $1$, elle est dérivable et sa dérivée
+s'exprime simplement en fonction de sa sortie, $a(1-a)$. L'erreur
+quadratique est toujours positive, punit davantage les grosses erreurs et sa
+dérivée $2(a-y)$ est simple. Ces choix correspondent aux notations du cours
+et permettent une dérivation complète à la main. Ils ne sont cependant pas
+les plus adaptés à une classification exclusive : la variante classique
+serait un softmax en sortie avec une entropie croisée. Avec des sigmoïdes
+indépendantes, les scores ne somment pas à $1$ ; on les interprète comme des
+scores de confiance et on prend le maximum.
+
+\paragraph{Pourquoi $32$ neurones cachés ?}
+C'est un compromis entre capacité et temps de calcul. Les expériences du
+membre C montrent qu'entre $8$ et $32$ neurones, le coût et la précision
+s'améliorent nettement, tandis qu'au-delà de $32$, le gain devient faible
+alors que le nombre de paramètres et le temps de calcul augmentent. Le choix
+de $32$ neurones est donc raisonnable pour ce jeu de données.
+
+\paragraph{Pourquoi une graine fixe ?}
+Fixer la graine à $42$ rend l'expérience reproductible : mêmes poids
+initiaux, même ordre de mini-lots, mêmes résultats. Cela facilite la
+comparaison entre les essais et la vérification par les autres membres du
+groupe.
+
+\paragraph{Limites.}
+Cette partie présente plusieurs limites :
+\begin{itemize}
+  \item le réseau ne contient qu'une seule couche cachée ;
+  \item la sortie utilise des sigmoïdes indépendantes et une erreur
+        quadratique, au lieu d'un softmax avec entropie croisée ;
+  \item il n'y a ni régularisation $L_2$, ni dropout, ni arrêt précoce ;
+  \item les caractéristiques sont des moyennes et variances sur $30$
+        secondes, ce qui fait perdre l'information temporelle ;
+  \item le jeu d'apprentissage est petit ($787$ morceaux) et le jeu de test
+        aussi ($198$ morceaux), soit environ $0{,}5$ point de précision par
+        morceau ;
+  \item le modèle surapprend modérément ($84{,}75\,\%$ en train contre
+        $72{,}22\,\%$ en test) ;
+  \item à $800$ époques, le coût diminue encore : le réseau n'a pas
+        totalement convergé.
+\end{itemize}
+
+Des extensions naturelles seraient le softmax avec entropie croisée, une
+régularisation $L_2$ ou du dropout, un arrêt précoce fondé sur un jeu de
+validation, ou encore des caractéristiques temporelles (par exemple des
+spectrogrammes et un réseau convolutionnel). Ces pistes dépassent le cadre
+demandé, mais elles expliquent les limites observées.
+
+\subsection{Conclusion de la partie}
+\label{subsec:conclusion_reseau}
+
+Nous avons construit un réseau de neurones $57\to32\to10$ entièrement avec
+NumPy, en partant de la formule du neurone $z=w\cdot x+b$ jusqu'à la
+rétropropagation complète. Les gradients analytiques ont été vérifiés par
+différences finies centrées sur les $2186$ paramètres : l'écart relatif
+maximal est de $6{,}112\times10^{-7}$, ce qui valide l'implémentation. Après
+$800$ époques de descente de gradient sur des mini-lots de $64$ morceaux, le
+coût passe de $0{,}1274$ à $0{,}0308$, la précision d'apprentissage atteint
+$84{,}75\,\%$ et la précision de test $72{,}22\,\%$ ($143$ morceaux sur
+$198$). Le réseau fournit ainsi au membre A les $198$ prédictions attendues,
+tandis que l'analyse détaillée des erreurs et l'étude des hyperparamètres
+sont poursuivies dans les parties des membres A et C.
+
+\end{document}
