@@ -61,6 +61,9 @@ ClassificationMusique/
 │   ├── network.py               # neurone, sigmoïde, erreur, réseau, rétropropagation
 │   ├── train.py                 # entraînement + génération de y_pred.npy
 │   └── verification_gradient.py # vérification numérique du gradient
+├── interface/
+│   └── index.html               # page web de test du modèle
+├── app.py                       # serveur local de l'interface de test
 ├── requirements.txt             # numpy uniquement
 ├── CNN.md                       # notes de cours / notations du membre B
 ├── Data.odt                     # consignes du membre A
@@ -114,6 +117,26 @@ Options disponibles pour l'entraînement :
 
 Le script est déterministe : avec la même graine et les mêmes options, on
 retrouve les mêmes prédictions (aux erreurs d'arrondi flottantes près).
+
+### Interface de test (bonus)
+
+Une petite interface web permet de tester le modèle sans écrire de code :
+
+```bash
+.venv/bin/python app.py
+```
+
+Elle s'ouvre sur <http://127.0.0.1:8000> (si le port est occupé, le suivant
+est choisi automatiquement ; on peut aussi imposer `--port 8080`). Elle permet de :
+
+- parcourir les 198 morceaux de test et comparer prédiction et vrai genre ;
+- visualiser les 10 scores sigmoïdes de chaque morceau ;
+- modifier les 57 caractéristiques puis relancer une prédiction ;
+- importer une ligne de 57 valeurs depuis un fichier CSV ;
+- revoir la courbe d'apprentissage.
+
+Aucune dépendance supplémentaire : uniquement la bibliothèque standard de
+Python, NumPy et le modèle `resultats/modele.npz` déjà entraîné.
 
 ---
 
