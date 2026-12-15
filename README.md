@@ -64,6 +64,7 @@ ClassificationMusique/
 ├── interface/
 │   └── index.html               # page web de test du modèle
 ├── app.py                       # serveur local de l'interface de test
+├── lancer_interface.sh          # script de lancement (venv + modèle + interface)
 ├── requirements.txt             # numpy uniquement
 ├── CNN.md                       # notes de cours / notations du membre B
 ├── Data.odt                     # consignes du membre A
@@ -120,7 +121,15 @@ retrouve les mêmes prédictions (aux erreurs d'arrondi flottantes près).
 
 ### Interface de test (bonus)
 
-Une petite interface web permet de tester le modèle sans écrire de code :
+Une petite interface web permet de tester le modèle sans écrire de code.
+Le plus simple est le script de lancement, qui prépare l'environnement si
+besoin :
+
+```bash
+./lancer_interface.sh
+```
+
+Ou directement :
 
 ```bash
 .venv/bin/python app.py
